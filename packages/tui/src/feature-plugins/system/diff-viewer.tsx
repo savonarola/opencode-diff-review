@@ -29,6 +29,8 @@ import { type DiffSource, useConfig } from "../../config"
 import { locationKey } from "../../context/data"
 import { useTheme, useThemes } from "../../context/theme"
 import { PatchDiff, type PatchDiffRef } from "../../component/patch-diff"
+import { createReview, type Review } from "../../review/controller"
+import { label } from "../../review/model"
 import {
   allExpandedFileTreeDirectories,
   buildFileTree,
@@ -102,6 +104,10 @@ function DiffViewer(props: {
     bases: Record<string, string>
   }>("review", { initial: { bases: {} } })
   const sessionID = () => props.sessionID
+  const review = createMemo(() => {
+    const id = sessionID()
+    return id ? createReview(props.context, id, props.onClose) : undefined
+  })
   const sources = (): readonly DiffMode[] => (sessionID() ? [...VCS_SOURCES, "turn"] : VCS_SOURCES)
   const initialMode = props.initialMode ?? memory.source ?? config.data.diffs?.source ?? "branch"
   const [mode, setMode] = createSignal(sources().includes(initialMode) ? initialMode : "branch")
@@ -193,6 +199,7 @@ function DiffViewer(props: {
   }
   return (
     <DiffViewerContent
+      review={review()}
       context={props.context}
       files={result()?.files ?? []}
       loading={diff.loading}
@@ -305,6 +312,7 @@ function DiffBaseDialog(props: {
 type DiffPreferences = { tree?: boolean; single?: boolean; view?: "auto" | DiffView; fullscreen?: boolean }
 
 export function DiffViewerContent(props: {
+  review?: Review
   context: Plugin.Context
   files: readonly DiffFile[]
   loading?: boolean
@@ -587,6 +595,8 @@ export function DiffViewerContent(props: {
   }
 
   const commands: KeymapCommand[] = [
+    { bind: "c", title: "Review comments", enabled: () => !!props.review, run: () => void props.review?.list() },
+    { bind: "ctrl+return", title: "Submit review", enabled: () => !!props.review, run: () => void props.review?.submit() },
     {
       id: "diff.close",
       title: "Close diff viewer",
@@ -1089,6 +1099,8 @@ export function DiffViewerContent(props: {
                                 <Match when={!(mode() === "committed" && image()) && entry.file.patch}>
                                   {(patch) => (
                                     <PatchDiff
+                                      review={props.review}
+                                      file={entry.file.file}
                                       ref={(component) => {
                                         patchDiffByFileIndex.set(entry.fileIndex, component)
                                         onCleanup(() => patchDiffByFileIndex.delete(entry.fileIndex))
@@ -1117,6 +1129,10 @@ export function DiffViewerContent(props: {
                                   )}
                                 </Match>
                               </Switch>
+                              <For each={props.review?.comments().filter(c => c.file === entry.file.file)}>
+                                {(c) => <text fg={theme.text.action.secondary.base} paddingLeft={2}
+                                  onMouseUp={() => void props.review?.manage(c)}>● {label(c)}  {c.body}</text>}
+                              </For>
                             </Show>
                           </box>
                         </box>
@@ -1129,6 +1145,16 @@ export function DiffViewerContent(props: {
           </Match>
         </Switch>
       </box>
+      <Show when={props.review}>
+        {(review) => <box height={1} flexShrink={0} flexDirection="row" paddingLeft={2} gap={2}>
+          <text fg={theme.text.action.secondary.base} onMouseUp={() => void review().list()}>
+            c comments ({review().comments().length})
+          </text>
+          <Show when={review().comments().length} fallback={<text fg={theme.text.muted}>Click or drag line numbers</text>}>
+            <text fg={theme.text.action.secondary.base} onMouseUp={() => void review().submit()}>ctrl+enter submit review</text>
+          </Show>
+        </box>}
+      </Show>
       <Show when={compact()}>
         {/* Docked, the footer sits on the terminal background, eased in by a half-cell like the prompt. */}
         <box id="diff-footer" flexShrink={0} backgroundColor={theme.background.base}>

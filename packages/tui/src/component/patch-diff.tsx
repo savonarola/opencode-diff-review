@@ -15,6 +15,8 @@ import type { JSX } from "@opentui/solid"
 import { useRenderer } from "../context/renderer"
 import { batch, createMemo, createSignal, For, onCleanup, Show, splitProps } from "solid-js"
 import { splitAddedPatch, splitPatchHunks, type AddedPatchChunk } from "../util/diff"
+import { attach } from "../review/gutter"
+import type { Review } from "../review/controller"
 
 export interface PatchDiffRef {
   readonly hunks: () => readonly (DiffRenderable | BoxRenderable)[]
@@ -26,6 +28,8 @@ const VIRTUAL_CHUNK_LINES = 128
 
 type Props = Omit<JSX.IntrinsicElements["diff"], "diff" | "lineNumberBg" | "ref"> & {
   diff: string
+  review?: Review
+  file?: string
   hunkFg: ColorInput
   lineNumberBg: ColorInput
   ref?: (value: PatchDiffRef) => void
@@ -35,7 +39,8 @@ type Props = Omit<JSX.IntrinsicElements["diff"], "diff" | "lineNumberBg" | "ref"
 }
 
 export function PatchDiff(props: Props) {
-  const [local, diffProps] = splitProps(props, ["diff", "hunkFg", "lineNumberBg", "ref", "scroll", "gutterPadding"])
+  const renderer = useRenderer()
+  const [local, diffProps] = splitProps(props, ["diff", "hunkFg", "lineNumberBg", "ref", "scroll", "gutterPadding", "review", "file"])
   const hunks = createMemo(() => splitPatchHunks(local.diff))
   const chunks = createMemo(() => {
     if (!local.scroll) return
@@ -65,6 +70,7 @@ export function PatchDiff(props: Props) {
     },
   })
   const register = (index: number, node: DiffRenderable) => {
+    if (local.review && local.file) attach(node, local.review, local.file, renderer)
     nodes.set(index, node)
     onCleanup(() => nodes.delete(index))
   }
