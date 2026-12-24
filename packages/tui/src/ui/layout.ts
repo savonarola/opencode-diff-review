@@ -1,0 +1,1 @@
+export const SESSION_PANEL_SPLIT_MIN_WIDTH = 108

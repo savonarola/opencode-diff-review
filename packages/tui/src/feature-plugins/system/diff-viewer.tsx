@@ -12,7 +12,7 @@ import {
   type ScrollBoxRenderable,
 } from "@opentui/core"
 import { filetype } from "../../util/filetype"
-import { useRenderer } from "@opentui/solid"
+import { useRenderer } from "../../context/renderer"
 import { useTerminalDimensions } from "../../util/terminal-dimensions"
 import { createEffect, createMemo, createResource, createSignal, For, Match, onCleanup, Show, Switch } from "solid-js"
 import { DiffViewerFileTree } from "./diff-viewer-file-tree"
@@ -1362,7 +1362,7 @@ function Commands(props: { context: Plugin.Context }) {
 }
 
 export default Plugin.define({
-  id: "opencode.diffs",
+  id: "opencode-diff-review",
   setup(context) {
     context.ui.slot({
       append: "session.panel",

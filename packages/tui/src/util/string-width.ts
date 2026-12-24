@@ -1,1 +1,1 @@
-export { stringWidth } from "#string-width"
+export { default as stringWidth } from "string-width"

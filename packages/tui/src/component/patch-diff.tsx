@@ -12,7 +12,7 @@ import {
   type SimpleHighlight,
 } from "@opentui/core"
 import type { JSX } from "@opentui/solid"
-import { useRenderer } from "@opentui/solid"
+import { useRenderer } from "../context/renderer"
 import { batch, createMemo, createSignal, For, onCleanup, Show, splitProps } from "solid-js"
 import { splitAddedPatch, splitPatchHunks, type AddedPatchChunk } from "../util/diff"
 

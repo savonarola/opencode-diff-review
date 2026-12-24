@@ -1,0 +1,6 @@
+{
+  "compilerOptions": {
+    "module": "preserve", "target": "esnext", "strict": true, "skipLibCheck": true,
+    "jsx": "preserve", "jsxImportSource": "@opentui/solid"
+  }
+}

@@ -1,5 +1,5 @@
 import type { CliRenderer } from "@opentui/core"
-import { useRenderer } from "@opentui/solid"
+import { useRenderer } from "../context/renderer"
 import { createSignal, type Accessor } from "solid-js"
 
 const shared = new WeakMap<CliRenderer, Accessor<{ width: number; height: number }>>()
