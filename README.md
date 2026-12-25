@@ -1,6 +1,6 @@
 # Diff review
 
-Review changes in the terminal and send comments to the current session in one message.
+Review changes in the terminal and add comments to the current session's prompt.
 This plugin replaces the built-in diff viewer in OpenCode v2.6.7.
 
 ## Try it
@@ -30,11 +30,13 @@ Remove both entries to restore the built-in viewer. The plugin stores its own vi
 1. Open `/diff` inside a session. The home screen supports browsing only.
 2. Click a line number or drag along the gutter within one side of a hunk. Enter a comment.
 3. Repeat across files. The dot marks the first line. Click a single-line marker or the comment below the file to edit or delete it.
-4. Press `c` to manage all comments. Select **Submit review** or press `Ctrl+Enter` in the viewer. Confirm to queue one message in the original session.
+4. Press `c` to manage all comments. Select **Add review to prompt** or press `Ctrl+Enter` in the viewer.
+5. Edit the review in the session prompt. Press Enter when you want to send it.
 
 Pending comments and source excerpts persist on disk in plugin storage. Each session has a separate review.
 Switching diff sources keeps all pending comments. A changed excerpt can lose its marker.
-Check the full list before submitting. Submission includes the captured excerpts and leaves the composer draft alone.
+The plugin appends the comments and captured excerpts after any existing draft. It clears the review list after insertion.
+It never sends or queues a message.
 Ranges cannot span separate hunks or virtual chunks in large added files.
 
 ## Development

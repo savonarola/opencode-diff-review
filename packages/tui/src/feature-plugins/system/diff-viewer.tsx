@@ -30,6 +30,7 @@ import { locationKey } from "../../context/data"
 import { useTheme, useThemes } from "../../context/theme"
 import { PatchDiff, type PatchDiffRef } from "../../component/patch-diff"
 import { createReview, type Review } from "../../review/controller"
+import { trackPrompt } from "../../review/editor"
 import { label } from "../../review/model"
 import {
   allExpandedFileTreeDirectories,
@@ -596,7 +597,7 @@ export function DiffViewerContent(props: {
 
   const commands: KeymapCommand[] = [
     { bind: "c", title: "Review comments", enabled: () => !!props.review, run: () => void props.review?.list() },
-    { bind: "ctrl+return", title: "Submit review", enabled: () => !!props.review, run: () => void props.review?.submit() },
+    { bind: "ctrl+return", title: "Add review to prompt", enabled: () => !!props.review, run: () => void props.review?.submit() },
     {
       id: "diff.close",
       title: "Close diff viewer",
@@ -1151,7 +1152,7 @@ export function DiffViewerContent(props: {
             c comments ({review().comments().length})
           </text>
           <Show when={review().comments().length} fallback={<text fg={theme.text.muted}>Click or drag line numbers</text>}>
-            <text fg={theme.text.action.secondary.base} onMouseUp={() => void review().submit()}>ctrl+enter submit review</text>
+            <text fg={theme.text.action.secondary.base} onMouseUp={() => void review().submit()}>ctrl+enter add to prompt</text>
           </Show>
         </box>}
       </Show>
@@ -1390,6 +1391,7 @@ function Commands(props: { context: Plugin.Context }) {
 export default Plugin.define({
   id: "opencode-diff-review",
   setup(context) {
+    context.ui.slot({ append: "prompt.footer", render: input => trackPrompt(context, input) })
     context.ui.slot({
       append: "session.panel",
       render: (panel) => (

@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 import type { Plugin } from "@opencode/plugin/tui"
-import { DiffRenderable } from "@opentui/core"
+import { DiffRenderable, TextareaRenderable } from "@opentui/core"
+import { trackPrompt } from "./packages/tui/src/review/editor"
 import { createTestRenderer } from "@opentui/core/testing"
 import { createRoot } from "solid-js"
 import { anchor, type Comment } from "./packages/tui/src/review/model"
@@ -72,49 +73,51 @@ test("wrapped rows resolve to the original source line", async () => {
   }
 })
 
-function fixture() {
+function fixture(editor?: TextareaRenderable) {
   const state = { comments: [] as Comment[] }
   const calls: { text: string; sessionID: string; delivery: string }[] = []
   const ctx = {
     storage: {
       store: () => [state, async (fn: Function) => fn(state)],
-      memory: () => {
-        const busy = { sending: false }
-        return [busy, (fn: Function) => fn(busy)]
-      },
     },
+    renderer: { currentFocusedEditor: editor },
     ui: {
-      dialog: { prompt: async () => "Fix it", confirm: async () => true, select: async () => "delete" },
+      router: { current: () => ({ type: "session", sessionID: "original" }) },
+      dialog: { prompt: async () => "Fix it", select: async () => "delete" },
       toast: { show() {} },
     },
     client: { session: { prompt: async (req: typeof calls[number]) => { calls.push(req) } } },
   }
-  const review = createReview(ctx as unknown as Plugin.Context, "original", () => {})
+  const context = ctx as unknown as Plugin.Context
+  createRoot(() => trackPrompt(context, { sessionID: "original", mode: "normal", showDetails: true }))
+  const review = createReview(context, "original", () => {})
   return { review, ctx, calls }
 }
 
-test("one queued message for multiple files, with original snippets", async () => {
-  const { review, calls } = fixture()
+test("append both files once after the selected draft without sending", async () => {
+  await using ui = await createTestRenderer({ width: 100, height: 12 })
+  const editor = new TextareaRenderable(ui.renderer, {
+    initialValue: "Existing draft", onSubmit: () => { throw Error("unexpected send") },
+  })
+  ui.renderer.root.add(editor)
+  editor.setSelection(0, 5)
+  const { review, calls } = fixture(editor)
   await review.edit(anchor("a", patch, start, end)!)
   await review.edit(anchor("b", patch, removed, removed)!)
   await Promise.all([review.submit(), review.submit()])
-  expect(calls).toHaveLength(1)
-  expect(calls[0]).toMatchObject({ sessionID: "original", delivery: "queue" })
-  expect(calls[0].text).toContain("a:12-14 (new)")
-  expect(calls[0].text).toContain("b:8 (old)")
-  expect(calls[0].text).toContain("before")
+  expect(calls).toHaveLength(0)
+  expect(editor.plainText.startsWith("Existing draft\n\n")).toBe(true)
+  expect(editor.plainText.split("a:12-14 (new)")).toHaveLength(2)
+  expect(editor.plainText).toContain("b:8 (old)")
+  expect(editor.plainText).toContain("before")
   expect(review.comments()).toHaveLength(0)
 })
 
-test("cancellation and failed delivery retain comments for editing and deletion", async () => {
+test("missing editor retains comments for editing and deletion", async () => {
   const { review, ctx, calls } = fixture()
   await review.edit(anchor("a", patch, start, end)!)
-  ctx.ui.dialog.confirm = async () => false
   await review.submit()
   expect(calls).toHaveLength(0)
-  ctx.ui.dialog.confirm = async () => true
-  ctx.client.session.prompt = async () => { throw Error("offline") }
-  await review.submit()
   expect(review.comments()).toHaveLength(1)
   ctx.ui.dialog.prompt = async () => "Updated"
   await review.edit(review.comments()[0], review.comments()[0])

@@ -1,6 +1,7 @@
 import type { Plugin } from "@opencode/plugin/tui"
 import { randomUUID } from "node:crypto"
 import { label, prompt, type Anchor, type Comment } from "./model"
+import { appendReview } from "./editor"
 
 export type Review = ReturnType<typeof createReview>
 
@@ -9,21 +10,19 @@ export function createReview(ctx: Plugin.Context, sessionID: string, close: () =
   const [state, update] = ctx.storage.store<{ comments: Comment[] }>(`review-${sessionID}`, {
     initial: { comments: [] },
   })
-  const [busy, setBusy] = ctx.storage.memory<{ sending: boolean }>(`sending-${sessionID}`, {
-    initial: { sending: false },
-  })
+  let inserting = false
   const comments = () => state.comments
   const error = (message: string) => toast.show({ variant: "error", message })
 
   async function edit(target: Anchor, existing?: Comment) {
-    if (busy.sending) return
+    if (inserting) return
     const body = (await dialog.prompt({
       title: label(target),
       description: target.snippet.slice(0, 240),
       placeholder: "Review comment",
       value: existing?.body,
     }))?.trim()
-    if (!body || busy.sending) return
+    if (!body || inserting) return
     await update(draft => {
       if (!existing) draft.comments.push({ ...target, body, id: randomUUID() })
       else {
@@ -39,7 +38,7 @@ export function createReview(ctx: Plugin.Context, sessionID: string, close: () =
       options: [{ title: "Edit", value: "edit", description: c.body }, { title: "Delete", value: "delete" }],
     })
     if (action === "edit") return edit(c, c)
-    if (action === "delete" && !busy.sending) {
+    if (action === "delete" && !inserting) {
       await update(draft => {
         draft.comments = draft.comments.filter(row => row.id !== c.id)
       }).catch(() => error("Could not delete comment"))
@@ -47,30 +46,28 @@ export function createReview(ctx: Plugin.Context, sessionID: string, close: () =
   }
 
   async function submit() {
-    if (busy.sending || !comments().length) return
+    if (inserting || !comments().length) return
     const batch = comments().map(c => ({ ...c }))
-    const ok = await dialog.confirm({
-      title: "Submit review",
-      message: `Send ${batch.length} comment(s) to this session as one queued message?`,
-    })
-    if (!ok || busy.sending) return
-    if (JSON.stringify(batch) !== JSON.stringify(comments())) return error("Review changed. Check comments and retry.")
-    setBusy(draft => { draft.sending = true })
+    inserting = true
     try {
-      await ctx.client.session.prompt({ sessionID, text: prompt(batch), delivery: "queue" })
-      const sent = new Map(batch.map(c => [c.id, c.body]))
+      close()
+      // The panel releases keyboard focus after the current input event.
+      await new Promise<void>(resolve => setImmediate(resolve))
+      if (!appendReview(ctx, sessionID, prompt(batch))) {
+        return error("Open the normal session prompt and retry. Comments retained.")
+      }
+      const inserted = new Map(batch.map(c => [c.id, c.body]))
       try {
         await update(draft => {
-          draft.comments = draft.comments.filter(c => sent.get(c.id) !== c.body)
+          draft.comments = draft.comments.filter(c => inserted.get(c.id) !== c.body)
         })
       } catch {
-        return error("Review sent. Could not clear comments. Do not resubmit.")
+        return error("Review added to prompt. Could not clear comments.")
       }
-      close()
     } catch {
-      error("Review submission failed. Comments retained.")
+      error("Could not add review to prompt. Comments retained.")
     } finally {
-      setBusy(draft => { draft.sending = false })
+      inserting = false
     }
   }
 
@@ -82,7 +79,7 @@ export function createReview(ctx: Plugin.Context, sessionID: string, close: () =
       title: "Review comments",
       options: [
         ...comments().map(c => ({ value: c.id, title: label(c), description: c.body })),
-        { value: "submit", title: "Submit review" },
+        { value: "submit", title: "Add review to prompt" },
       ],
     })
     if (id === "submit") return submit()
