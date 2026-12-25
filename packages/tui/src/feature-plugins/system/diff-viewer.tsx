@@ -33,6 +33,7 @@ import { createReview, type Review } from "../../review/controller"
 import { trackPrompt } from "../../review/editor"
 import { isActive, label, marker } from "../../review/model"
 import { showComments } from "../../review/list"
+import { compare, describe, parseComparison, revisionOptions, type Comparison } from "../../review/git"
 import {
   allExpandedFileTreeDirectories,
   buildFileTree,
@@ -93,6 +94,40 @@ const VCS_SOURCES = ["branch", "committed", "working"] as const
 
 const needsBase = (mode: DiffMode) => mode === "branch" || mode === "committed"
 
+function comparisonState(ctx: Plugin.Context, sessionID?: string) {
+  const [state, update] = ctx.storage.memory<{ query?: Comparison }>(`comparison-${sessionID ?? "home"}`, { initial: {} })
+  return {
+    get: () => state.query,
+    set: (query?: Comparison) => update(draft => { draft.query = query }),
+  }
+}
+
+async function pickComparison(ctx: Plugin.Context, directory: string, kind: Comparison["kind"]) {
+  const { dialog } = ctx.ui
+  const options = await revisionOptions(directory)
+  async function pick(title: string, working = false) {
+    const ref = await dialog.select({
+      title,
+      options: [
+        ...(working ? [{ title: "Working tree", value: "" }] : []),
+        { title: "Enter a revision…", value: ":manual" },
+        ...options,
+      ],
+    })
+    if (ref !== ":manual") return ref
+    return (await dialog.prompt({ title, placeholder: "Branch, tag, SHA or HEAD~3" }))?.trim() || undefined
+  }
+  if (kind === "show") {
+    const ref = await pick("Show commit")
+    if (ref) return parseComparison("show", ref)
+    return
+  }
+  const from = await pick("Compare from")
+  if (!from) return
+  const to = await pick("Compare to", true)
+  if (to !== undefined) return parseComparison("diff", `${from} ${to}`)
+}
+
 function DiffViewer(props: {
   context: Plugin.Context
   sessionID?: string
@@ -106,6 +141,11 @@ function DiffViewer(props: {
     bases: Record<string, string>
   }>("review", { initial: { bases: {} } })
   const sessionID = () => props.sessionID
+  const comparison = createMemo(() => comparisonState(props.context, sessionID()))
+  const query = createMemo(() => {
+    const current = comparison().get()
+    return current && { ...current }
+  })
   const sources = (): readonly DiffMode[] => (sessionID() ? [...VCS_SOURCES, "turn"] : VCS_SOURCES)
   const initialMode = props.initialMode ?? memory.source ?? config.data.diffs?.source ?? "branch"
   const [mode, setMode] = createSignal(sources().includes(initialMode) ? initialMode : "branch")
@@ -137,6 +177,8 @@ function DiffViewer(props: {
     return pending
   }
   const diffInput = createMemo(() => {
+    const request = query()
+    if (request) return { mode: "revision" as const, request, location: location() }
     const current = mode()
     const id = sessionID()
     if (current === "turn" && id) return { mode: current, sessionID: id }
@@ -149,6 +191,10 @@ function DiffViewer(props: {
     }
   })
   const [diff, { refetch }] = createResource(diffInput, async (input) => {
+    if (input.mode === "revision") {
+      const files = await compare(input.location.directory, input.request, VCS_DIFF_CONTEXT_LINES)
+      return { base: null, files }
+    }
     if (input.mode === "turn") {
       return {
         base: null,
@@ -175,7 +221,7 @@ function DiffViewer(props: {
   })
   // Each completed turn replaces the last one.
   createEffect((previous) => {
-    if (mode() !== "turn") return undefined
+    if (query() || mode() !== "turn") return undefined
     const id = sessionID()
     const status = id ? props.context.data.session.status(id) : undefined
     if (previous === "running" && status === "idle") void refetch()
@@ -186,17 +232,20 @@ function DiffViewer(props: {
     return ref ? { name: ref, ref } : reportedBases().get(baseKey())
   }
   const result = () => (diff.error || diff.loading ? undefined : diff())
+  const unavailable = () => !query() && mode() === "committed" && !!result() && !result()?.base
   const review = createMemo(() => {
     const id = sessionID()
     if (!id) return
     const controller = createReview(props.context, id, props.onClose, () => {
       const current = result()
-      if (mode() === "committed" && !current?.base) return
+      if (unavailable()) return
       return current?.files
-    })
+    }, query())
     return { ...controller, comments: createMemo(controller.comments) }
   })
   const sourceDetail = () => {
+    const request = query()
+    if (request) return describe(request)
     if (mode() === "turn") return diff.error ? "Diff unavailable" : undefined
     if (mode() === "working") return "vs HEAD"
     if (diff.error) return "Base or diff unavailable"
@@ -213,10 +262,11 @@ function DiffViewer(props: {
       loading={diff.loading}
       error={diff.error}
       mode={mode()}
+      comparison={query()}
       sources={sources()}
       sourceDetail={sourceDetail()}
       sourceBase={sourceBase()}
-      unavailable={mode() === "committed" && !!result() && !result()?.base}
+      unavailable={unavailable()}
       preferences={config.data.diffs}
       panel={props.panel}
       loadImage={(file, signal) => props.context.client.file.read({ path: file, location: location() }, { signal })}
@@ -229,10 +279,20 @@ function DiffViewer(props: {
       }}
       onClose={props.onClose}
       onSwitchSource={(mode) => {
+        comparison().set()
         updateMemory((draft) => {
           draft.source = mode
         })
         setMode(mode)
+      }}
+      onCompare={async kind => {
+        const target = comparison()
+        try {
+          const selection = await pickComparison(props.context, location().directory, kind)
+          if (selection) target.set(selection)
+        } catch (error) {
+          props.context.ui.toast.show({ variant: "error", message: error instanceof Error ? error.message : "Could not load revisions" })
+        }
       }}
       onChooseBase={() => {
         const target = { ...location() }
@@ -243,11 +303,13 @@ function DiffViewer(props: {
             context={props.context}
             location={target}
             current={memory.bases[key] ?? reportedBases().get(key)?.ref}
-            onSelect={(ref) =>
+            onSelect={(ref) => {
+              if (query()) setMode("branch")
+              comparison().set()
               updateMemory((draft) => {
                 draft.bases[key] = ref
               })
-            }
+            }}
           />
         ))
       }}
@@ -326,6 +388,8 @@ export function DiffViewerContent(props: {
   loading?: boolean
   error?: unknown
   mode: DiffMode
+  comparison?: Comparison
+  onCompare?: (kind: Comparison["kind"]) => void
   sources: readonly DiffMode[]
   sourceDetail?: string
   sourceBase?: Pick<Vcs.Base, "name" | "ref"> | null
@@ -359,6 +423,10 @@ export function DiffViewerContent(props: {
   // Cards are inset from the pane edges; the gaps between them run edge to edge.
   const inset = () => (compact() ? 0 : FULL_INSET)
   const mode = () => props.mode
+  const sourceLabel = () => props.comparison ? (props.comparison.kind === "show" ? "Commit" : "Compare") : DIFF_SOURCES[mode()].label
+  const historical = () => props.comparison
+    ? props.comparison.kind === "show" || !!props.comparison.to
+    : mode() === "committed"
   const [fileTreeEnabled, setFileTreeEnabled] = createSignal(props.preferences?.tree ?? true)
   const showFileTree = createMemo(() => !compact() && showDiffViewerFileTree(fileTreeEnabled(), files().length || comments().length))
   const [singlePatch, setSinglePatch] = createSignal(props.preferences?.single ?? false)
@@ -804,11 +872,11 @@ export function DiffViewerContent(props: {
 
   const openSwitchDiffDialog = () => {
     dialog.show(() => (
-      <DialogSelect<DiffMode | "base">
+      <DialogSelect<DiffMode | "base" | Comparison["kind"]>
         title="Diff source"
         skipFilter={true}
         renderFilter={false}
-        current={mode()}
+        current={props.comparison?.kind ?? mode()}
         options={[
           ...props.sources.map((source) => ({
             value: source,
@@ -818,6 +886,15 @@ export function DiffViewerContent(props: {
             onSelect() {
               dialog.clear()
               props.onSwitchSource(source)
+            },
+          })),
+          ...(["compare", "show"] as const).map(kind => ({
+            value: kind,
+            title: kind === "compare" ? "Compare revisions" : "Show commit",
+            description: kind === "compare" ? "Branches, tags or commits" : "Changes in one commit",
+            onSelect() {
+              dialog.clear()
+              props.onCompare?.(kind)
             },
           })),
           ...(props.onChooseBase
@@ -910,7 +987,7 @@ export function DiffViewerContent(props: {
               flexShrink={0}
               wrapMode="none"
             >
-              {DIFF_SOURCES[mode()].label}
+              {sourceLabel()}
             </text>
             <Show when={props.sourceDetail}>
               <text fg={theme.text.muted} selectable={false} flexGrow={1} minWidth={0} wrapMode="none" truncate>
@@ -933,7 +1010,9 @@ export function DiffViewerContent(props: {
           <Match when={!props.loading && props.error}>
             <box flexGrow={1} padding={2} paddingTop={compact() ? 1 : 2}>
               <text fg={theme.text.feedback.error.base}>
-                {!props.sourceBase && needsBase(mode())
+                {props.comparison
+                  ? props.error instanceof Error ? props.error.message : "Could not load Git comparison."
+                  : !props.sourceBase && needsBase(mode())
                   ? "Could not load diff. Choose a base branch from Diff source, or select Uncommitted."
                   : "Could not load diff. Reopen the diff viewer to try again."}
               </text>
@@ -967,7 +1046,7 @@ export function DiffViewerContent(props: {
                   expandedNodes={expandedFileNodes()}
                   onRowClick={clickFileTreeRow}
                   onFileContextMenu={openFileMenu}
-                  source={DIFF_SOURCES[mode()].label}
+                  source={sourceLabel()}
                   sourceDetail={props.sourceDetail}
                   onSwitchSource={openSwitchDiffDialog}
                   footer={<HelpShortcut />}
@@ -1089,7 +1168,7 @@ export function DiffViewerContent(props: {
                                     paddingBottom={1}
                                   >
                                     <text fg={theme.text.muted}>
-                                      {mode() === "committed" && image()
+                                      {historical() && image()
                                         ? "Committed image preview unavailable. The working-tree image is not shown."
                                         : entry.file.status === "deleted" && image()
                                           ? "Deleted image. The previous revision is not available for preview."
@@ -1100,7 +1179,7 @@ export function DiffViewerContent(props: {
                               >
                                 <Match
                                   when={
-                                    mode() !== "committed" &&
+                                    !historical() &&
                                     entry.file.status !== "deleted" &&
                                     image() &&
                                     props.loadImage
@@ -1108,7 +1187,7 @@ export function DiffViewerContent(props: {
                                 >
                                   {(load) => <DiffViewerImage file={entry.file.file} load={load()} />}
                                 </Match>
-                                <Match when={!(mode() === "committed" && image()) && entry.file.patch}>
+                                <Match when={!(historical() && image()) && entry.file.patch}>
                                   {(patch) => (
                                     <PatchDiff
                                       review={props.review}
@@ -1352,18 +1431,26 @@ function Commands(props: { context: Plugin.Context }) {
   props.context.keymap.layer(() => ({
     mode: "global",
     commands: [
-      {
-        id: "diff.open",
-        title: "Open diff viewer",
-        slash: { name: "diff" },
+      ...(["diff", "show"] as const).map((name): KeymapCommand => ({
+        id: name === "diff" ? "diff.open" : "diff.show_commit",
+        title: name === "diff" ? "Open diff viewer" : "Show Git commit",
+        slash: { name, arguments: true },
         group: "VCS",
         palette: true,
-        run() {
+        run(input) {
           const route = props.context.ui.router.current()
+          let query: Comparison | undefined
+          try {
+            query = parseComparison(name, input)
+          } catch (error) {
+            props.context.ui.toast.show({ variant: "error", message: String(error) })
+            return
+          }
+          comparisonState(props.context, route.type === "session" ? route.sessionID : undefined).set(query)
           props.context.ui.dialog.clear()
           const current = props.context.ui.panel.current()
           if (route.type === "session" && current?.sessionID === route.sessionID && current.name === ROUTE) {
-            props.context.ui.panel.close()
+            if (!query) props.context.ui.panel.close()
             return
           }
           // Outside a session there is no panel slot, so /diff falls back to the full-screen route.
@@ -1393,7 +1480,7 @@ function Commands(props: { context: Plugin.Context }) {
             },
           })
         },
-      },
+      })),
     ],
   }))
   return null

@@ -7,6 +7,7 @@ import { createRoot } from "solid-js"
 import { anchor, fileMarkers, isActive, locate, type Comment } from "./packages/tui/src/review/model"
 import { attach, hit } from "./packages/tui/src/review/gutter"
 import { createReview, type Review } from "./packages/tui/src/review/controller"
+import { parseComparison } from "./packages/tui/src/review/git"
 
 const patch = "@@ -7,3 +12,3 @@\n first\n-before\n+after\n last\n"
 const start = { side: "new", line: 12 } as const
@@ -117,6 +118,38 @@ test("append both files once after the selected draft without sending", async ()
   const draft = editor.plainText
   await review.submit()
   expect(editor.plainText).toBe(draft)
+})
+
+test("review sets follow session, command and normalized revision arguments", async () => {
+  const { context, ctx, state } = fixture()
+  const stores = new Map([["review-original", state]])
+  Object.assign(ctx.storage, {
+    store(key: string) {
+      const saved = stores.get(key) ?? { comments: [] }
+      stores.set(key, saved)
+      return [saved, async (fn: (draft: typeof state) => void) => fn(saved)]
+    },
+  })
+  const open = (command: "diff" | "show", input = "", session = "original") =>
+    createReview(context, session, () => {}, undefined, parseComparison(command, input))
+  const target = anchor("a", patch, start, end)!
+  state.comments.push({ ...target, id: "legacy", body: "Original" })
+  const comparison = open("diff", "main feature/one")
+  expect(comparison.comments()).toHaveLength(0)
+  await comparison.edit(target)
+  await comparison.disableAll()
+  expect(open("diff", " main   feature/one ").comments()[0].active).toBe(false)
+  expect(open("diff", "main..feature/one").comments()).toEqual(comparison.comments())
+  for (const args of ["main...feature/one", "feature/one main", "main feature/two", "main"]) {
+    expect(open("diff", args).comments()).toHaveLength(0)
+  }
+  expect(open("diff", "main feature/one", "another").comments()).toHaveLength(0)
+  await open("show").edit(target)
+  expect(open("show", "HEAD").comments()).toHaveLength(1)
+  expect(open("diff", "HEAD").comments()).toHaveLength(0)
+  expect(open("show", "HEAD~1").comments()).toHaveLength(0)
+  expect(open("diff").comments()[0].body).toBe("Original")
+  expect(open("diff").comments().map(isActive)).toEqual([true])
 })
 
 test("missing editor retains comments for editing and deletion", async () => {

@@ -42,7 +42,7 @@ function CommentList({ ctx, review }: { ctx: Plugin.Context; review: Review }) {
     { bind: "space", title: "Toggle", run: () => { if (selected()) void review.toggle(selected()) } },
     { bind: "return", title: "Edit", run: () => { if (selected()) edit(selected()) } },
     { bind: "delete", title: "Delete", run: () => { if (selected()) void review.remove(selected()) } },
-    { bind: "d", title: "Disable all", run: () => void review.disableAll() },
+    { bind: "x", title: "Disable all", run: () => void review.disableAll() },
     { bind: "o", title: "Remove all orphaned", run: removeOrphans },
     { bind: "ctrl+return", title: "Add to prompt", run: submit },
   ] }))
@@ -63,7 +63,7 @@ function CommentList({ ctx, review }: { ctx: Plugin.Context; review: Review }) {
     <box>
       <box flexDirection="row" gap={3}>
         <text fg={active() ? theme.text.action.secondary.base : theme.text.muted}
-          onMouseUp={() => void review.disableAll()}>d Disable all</text>
+          onMouseUp={() => void review.disableAll()}>x Disable all</text>
         <text fg={orphaned() ? theme.text.action.secondary.base : theme.text.muted}
           onMouseUp={removeOrphans}>o Remove all orphaned ({orphaned()})</text>
       </box>

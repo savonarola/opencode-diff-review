@@ -1,14 +1,24 @@
 import type { Plugin } from "@opencode/plugin/tui"
-import { randomUUID } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
+import type { Comparison } from "./git"
 import { isActive, label, locate, prompt, type Anchor, type Comment, type LocatedComment } from "./model"
 import { appendReview } from "./editor"
 
 export type Review = ReturnType<typeof createReview>
 
+function reviewKey(sessionID: string, query?: Comparison) {
+  const key = `review-${sessionID}`
+  if (!query) return key
+  const args = query.kind === "show"
+    ? ["show", query.revision]
+    : ["diff", query.from, query.to, !!query.mergeBase]
+  return `${key}-${createHash("sha256").update(JSON.stringify(args)).digest("hex")}`
+}
+
 export function createReview(ctx: Plugin.Context, sessionID: string, close: () => void,
-  files?: () => readonly { file: string; patch?: string }[] | undefined) {
+  files?: () => readonly { file: string; patch?: string }[] | undefined, query?: Comparison) {
   const { dialog, toast } = ctx.ui
-  const [state, update] = ctx.storage.store<{ comments: Comment[] }>(`review-${sessionID}`, {
+  const [state, update] = ctx.storage.store<{ comments: Comment[] }>(reviewKey(sessionID, query), {
     initial: { comments: [] },
   })
   let inserting = false
@@ -75,7 +85,7 @@ export function createReview(ctx: Plugin.Context, sessionID: string, close: () =
     if (!ids.size) return
     const confirmed = await dialog.confirm({
       title: "Remove all orphaned comments?",
-      message: `Permanently delete ${ids.size} orphaned ${ids.size === 1 ? "comment" : "comments"} from this session? Other diff sources may still show matching lines.`,
+      message: `Permanently delete ${ids.size} orphaned ${ids.size === 1 ? "comment" : "comments"} from this review? Other diff sources may still show matching lines.`,
       label: { confirm: "Remove", cancel: "Cancel" },
     })
     if (!confirmed || inserting) return

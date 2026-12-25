@@ -34,6 +34,25 @@ opencode plugin update 'github:savonarola/opencode-diff-review#main'
 If a running terminal still shows the previous version, reopen the terminal client and resume your session.
 Remove both entries to restore the built-in viewer. The plugin stores its own view preferences.
 
+## Compare revisions
+
+Press `d` in the viewer to choose **Compare revisions** or **Show commit**.
+Pick a branch, tag or recent commit, or choose **Enter a revision** to type a Git revision.
+
+| Command | Changes shown |
+|---|---|
+| `/diff` | Open the viewer with its regular diff sources |
+| `/diff HEAD~3` | Changes from three commits back to the working tree, including staged and unstaged edits to tracked files |
+| `/diff main feature` or `/diff main..feature` | Differences between the two branch tips |
+| `/diff main...feature` | Changes from the common ancestor to `feature` |
+| `/diff v1.0 HEAD` | Differences between a tag and the current commit |
+| `/show abc123` | Changes introduced by one commit |
+| `/show` | Changes introduced by `HEAD` |
+
+These comparisons run Git in the session directory on the terminal client.
+For a merge commit, `/show` compares against its first parent.
+Renames appear as a deletion and an addition.
+
 ## Review a diff
 
 1. Open `/diff` inside a session. The home screen supports browsing only.
@@ -43,13 +62,16 @@ Remove both entries to restore the built-in viewer. The plugin stores its own vi
 5. Press `Ctrl+Enter` or click **Add to prompt** to append active comments and their excerpts to the current draft.
 6. Edit the review in the session prompt. Press Enter when you want to send it.
 
-Comments, status and source excerpts persist on disk for each session.
+Each session keeps a separate review for each command and its revision arguments.
+Repeat the command to restore its comments, statuses and source excerpts, even after a branch moves.
+The picker and equivalent commands share a review. For example, `/diff main feature` and `/diff main..feature` share comments.
+`/diff main...feature`, `/show feature` and plain `/diff` each have their own comments.
 The plugin turns off comments after adding them to the draft.
-Reopen `/diff` and turn a comment on again to reuse it.
+Turn a comment on again to reuse it.
 
 Press `c` to open the comment list, then use these controls:
 
-- `d` **Disable all** turns off every comment in this session, including orphaned comments.
+- `x` **Disable all** turns off every comment in the current review, including orphaned comments.
 - `o` **Remove all orphaned** asks for confirmation before deleting active and inactive comments that have no match in the current diff. Check the diff source first. A comment may still match another source.
 
 The file tree shows `●` for files with active comments and `○` for files with only inactive comments.
