@@ -6,6 +6,7 @@
       "name": "opencode-diff-review",
       "dependencies": {
         "@opencode/theme": "2.6.7",
+        "solid-js": "1.9.17",
         "string-width": "7.2.0",
       },
       "devDependencies": {
@@ -15,7 +16,6 @@
         "@opentui/core": "0.9.18",
         "@opentui/solid": "0.9.18",
         "@types/bun": "1.4.5",
-        "solid-js": "1.9.17",
         "typescript": "5.9.3",
       },
     },
