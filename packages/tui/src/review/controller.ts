@@ -6,7 +6,7 @@ import { appendReview } from "./editor"
 export type Review = ReturnType<typeof createReview>
 
 export function createReview(ctx: Plugin.Context, sessionID: string, close: () => void,
-  files?: () => readonly { file: string; patch?: string }[]) {
+  files?: () => readonly { file: string; patch?: string }[] | undefined) {
   const { dialog, toast } = ctx.ui
   const [state, update] = ctx.storage.store<{ comments: Comment[] }>(`review-${sessionID}`, {
     initial: { comments: [] },
@@ -14,8 +14,8 @@ export function createReview(ctx: Plugin.Context, sessionID: string, close: () =
   let inserting = false
   const cache = new Map<string, { patch?: string; location: Pick<LocatedComment, "line" | "end" | "orphaned"> }>()
   const comments = (): LocatedComment[] => {
-    if (!files) return state.comments
-    const current = files()
+    const current = files?.()
+    if (!current) return state.comments
     return state.comments.map(c => {
       const patch = current.find(f => f.file === c.file)?.patch
       let entry = cache.get(c.id)
@@ -62,6 +62,30 @@ export function createReview(ctx: Plugin.Context, sessionID: string, close: () =
     }).then(() => cache.delete(c.id)).catch(() => error("Could not delete comment"))
   }
 
+  async function disableAll() {
+    if (inserting || !state.comments.some(isActive)) return
+    await update(draft => {
+      for (const c of draft.comments) c.active = false
+    }).catch(() => error("Could not disable all comments"))
+  }
+
+  async function removeOrphans() {
+    if (inserting) return
+    const ids = new Set(comments().filter(c => c.orphaned).map(c => c.id))
+    if (!ids.size) return
+    const confirmed = await dialog.confirm({
+      title: "Remove all orphaned comments?",
+      message: `Permanently delete ${ids.size} orphaned ${ids.size === 1 ? "comment" : "comments"} from this session? Other diff sources may still show matching lines.`,
+      label: { confirm: "Remove", cancel: "Cancel" },
+    })
+    if (!confirmed || inserting) return
+    const remaining = new Set(comments().filter(c => c.orphaned && ids.has(c.id)).map(c => c.id))
+    if (!remaining.size) return
+    await update(draft => {
+      draft.comments = draft.comments.filter(c => !remaining.has(c.id))
+    }).then(() => remaining.forEach(id => cache.delete(id))).catch(() => error("Could not remove orphaned comments"))
+  }
+
   async function manage(c: Comment) {
     const action = await dialog.select({
       title: label(c),
@@ -105,5 +129,5 @@ export function createReview(ctx: Plugin.Context, sessionID: string, close: () =
     }
   }
 
-  return { comments, edit, manage, toggle, remove, submit }
+  return { comments, edit, manage, toggle, remove, disableAll, removeOrphans, submit }
 }

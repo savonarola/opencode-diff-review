@@ -86,7 +86,7 @@ function fixture(editor?: TextareaRenderable) {
     renderer: { currentFocusedEditor: editor },
     ui: {
       router: { current: () => ({ type: "session", sessionID: "original" }) },
-      dialog: { prompt: async () => "Fix it", select: async () => "delete" },
+      dialog: { prompt: async () => "Fix it", select: async () => "delete", confirm: async () => false },
       toast: { show() {} },
     },
     client: { session: { prompt: async (req: typeof calls[number]) => { calls.push(req) } } },
@@ -182,4 +182,52 @@ test("reopening preserves toggles and edits; only active comments including orph
   expect(editor.plainText).toContain("Edited while inactive")
   expect(editor.plainText.split("missing:8")).toHaveLength(2)
   expect(calls).toHaveLength(0)
+})
+
+test("disable all keeps attached, orphaned and legacy comments across reopen", async () => {
+  const { context, state } = fixture()
+  const reopen = () => createReview(context, "original", () => {}, () => [{ file: "a", patch }])
+  const review = reopen()
+  await review.edit(anchor("a", patch, start, end)!)
+  await review.edit(anchor("missing", patch, removed, removed)!)
+  state.comments.push({ ...anchor("legacy", patch, start, end)!, id: "legacy", body: "old" })
+  await review.disableAll()
+  await review.disableAll()
+  expect(reopen().comments().map(isActive)).toEqual([false, false, false])
+  expect(reopen().comments().map(c => c.body)).toEqual(["Fix it", "Fix it", "old"])
+})
+
+test("orphan cleanup requires a loaded diff and confirmation and preserves attached comments", async () => {
+  const { context, ctx } = fixture()
+  let files: { file: string; patch: string }[] | undefined
+  const review = createReview(context, "original", () => {}, () => files)
+  await review.edit(anchor("a", patch, start, end)!)
+  await review.edit(anchor("missing", patch, start, end)!)
+  await review.edit(anchor("changed", patch, removed, removed)!)
+  await review.toggle(review.comments()[2])
+  let confirmations = 0
+  ctx.ui.dialog.confirm = async () => { confirmations++; return false }
+  await review.removeOrphans()
+  expect(confirmations).toBe(0)
+  files = [{ file: "a", patch }, { file: "changed", patch: patch.replace("before", "different") }]
+  await review.removeOrphans()
+  expect(confirmations).toBe(1)
+  expect(review.comments()).toHaveLength(3)
+  ctx.ui.dialog.confirm = async () => true
+  await review.removeOrphans()
+  expect(review.comments().map(c => c.file)).toEqual(["a"])
+  expect(review.comments()[0].active).toBe(true)
+})
+
+test("orphan cleanup rechecks matches and ignores newly orphaned comments after confirmation", async () => {
+  const { context, ctx } = fixture()
+  let files = [{ file: "a", patch }]
+  const review = createReview(context, "original", () => {}, () => files)
+  for (const file of ["a", "b", "c"]) await review.edit(anchor(file, patch, start, end)!)
+  ctx.ui.dialog.confirm = async () => {
+    files = [{ file: "b", patch }]
+    return true
+  }
+  await review.removeOrphans()
+  expect(review.comments().map(c => c.file)).toEqual(["a", "b"])
 })

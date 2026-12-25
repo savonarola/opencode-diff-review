@@ -16,8 +16,10 @@ function CommentList({ ctx, review }: { ctx: Plugin.Context; review: Review }) {
   const dimensions = useTerminalDimensions()
   const [cursor, setCursor] = createSignal(0)
   const count = () => review.comments().length
+  const active = () => review.comments().filter(isActive).length
+  const orphaned = () => review.comments().filter(c => c.orphaned).length
   const index = () => Math.min(cursor(), Math.max(0, count() - 1))
-  const rows = () => Math.max(1, Math.floor((dimensions().height - 10) / 2))
+  const rows = () => Math.max(1, Math.floor((dimensions().height - 12) / 2))
   const start = () => Math.max(0, index() - rows() + 1)
   const selected = () => review.comments()[index()]
   function edit(c: LocatedComment) {
@@ -29,12 +31,19 @@ function CommentList({ ctx, review }: { ctx: Plugin.Context; review: Review }) {
     dialog.clear()
     void review.submit()
   }
+  function removeOrphans() {
+    if (!orphaned()) return
+    dialog.clear()
+    void review.removeOrphans()
+  }
   ctx.keymap.layer(() => ({ mode: "modal", commands: [
     { bind: "up,k", title: "Previous", run: () => setCursor(Math.max(0, index() - 1)) },
     { bind: "down,j", title: "Next", run: () => setCursor(Math.min(count(), index() + 1)) },
     { bind: "space", title: "Toggle", run: () => { if (selected()) void review.toggle(selected()) } },
     { bind: "return", title: "Edit", run: () => { if (selected()) edit(selected()) } },
     { bind: "delete", title: "Delete", run: () => { if (selected()) void review.remove(selected()) } },
+    { bind: "d", title: "Disable all", run: () => void review.disableAll() },
+    { bind: "o", title: "Remove all orphaned", run: removeOrphans },
     { bind: "ctrl+return", title: "Add to prompt", run: submit },
   ] }))
   return <box paddingX={2} gap={1}>
@@ -51,8 +60,16 @@ function CommentList({ ctx, review }: { ctx: Plugin.Context; review: Review }) {
       </For>
     </box>
     <text fg={theme.text.muted}>Space toggle · Enter edit · Delete remove · Esc close</text>
-    <text fg={theme.text.action.secondary.base} onMouseUp={submit}>
-      ctrl+enter Add to prompt ({review.comments().filter(isActive).length} active)
-    </text>
+    <box>
+      <box flexDirection="row" gap={3}>
+        <text fg={active() ? theme.text.action.secondary.base : theme.text.muted}
+          onMouseUp={() => void review.disableAll()}>d Disable all</text>
+        <text fg={orphaned() ? theme.text.action.secondary.base : theme.text.muted}
+          onMouseUp={removeOrphans}>o Remove all orphaned ({orphaned()})</text>
+      </box>
+      <text fg={theme.text.action.secondary.base} onMouseUp={submit}>
+        ctrl+enter Add to prompt ({active()} active)
+      </text>
+    </box>
   </box>
 }

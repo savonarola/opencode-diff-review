@@ -189,7 +189,11 @@ function DiffViewer(props: {
   const review = createMemo(() => {
     const id = sessionID()
     if (!id) return
-    const controller = createReview(props.context, id, props.onClose, () => result()?.files ?? [])
+    const controller = createReview(props.context, id, props.onClose, () => {
+      const current = result()
+      if (mode() === "committed" && !current?.base) return
+      return current?.files
+    })
     return { ...controller, comments: createMemo(controller.comments) }
   })
   const sourceDetail = () => {

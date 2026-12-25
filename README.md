@@ -5,16 +5,7 @@ This plugin replaces the built-in diff viewer in OpenCode v2.6.7.
 
 ## Install from GitHub (recommended)
 
-OpenCode installs the plugin directly from `main`. You don't need a local checkout or a build step.
-This repository is private. If Git needs credentials, sign in with a GitHub account that has access:
-
-```sh
-gh auth login
-gh auth setup-git
-```
-
-Add these two entries to the `plugins` array in `~/.config/opencode/cli.json`.
-Keep any other plugins. If you already use a local checkout, replace its path with the GitHub entry.
+Add these entries to the `plugins` array in `~/.config/opencode/cli.json`:
 
 ```json
 {
@@ -25,7 +16,13 @@ Keep any other plugins. If you already use a local checkout, replace its path wi
 }
 ```
 
-The first entry disables the built-in viewer. The second loads the review plugin.
+This repository is private. If Git needs credentials, sign in with a GitHub account that has access:
+
+```sh
+gh auth login
+gh auth setup-git
+```
+
 Open `/diff` inside a session and look for the active and inactive comment counts in the footer.
 
 To update to the latest commit on `main`, run:
@@ -47,8 +44,13 @@ Remove both entries to restore the built-in viewer. The plugin stores its own vi
 6. Edit the review in the session prompt. Press Enter when you want to send it.
 
 Comments, status and source excerpts persist on disk for each session.
-The plugin turns off the inserted comments when it adds them to the draft. It never sends or queues a message.
+The plugin turns off comments after adding them to the draft.
 Reopen `/diff` and turn a comment on again to reuse it.
+
+Press `c` to open the comment list, then use these controls:
+
+- `d` **Disable all** turns off every comment in this session, including orphaned comments.
+- `o` **Remove all orphaned** asks for confirmation before deleting active and inactive comments that have no match in the current diff. Check the diff source first. A comment may still match another source.
 
 The file tree shows `●` for files with active comments and `○` for files with only inactive comments.
 The gutter uses the same markers at the start of each commented range.
