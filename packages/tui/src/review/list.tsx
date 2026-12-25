@@ -1,6 +1,7 @@
 /** @jsxImportSource @opentui/solid */
 import type { Plugin } from "@opencode/plugin/tui"
 import { createSignal, For } from "solid-js"
+import { DialogLayout } from "../ui/dialog"
 import { useTerminalDimensions } from "../util/terminal-dimensions"
 import type { Review } from "./controller"
 import { isActive, label, marker, type LocatedComment } from "./model"
@@ -46,8 +47,7 @@ function CommentList({ ctx, review }: { ctx: Plugin.Context; review: Review }) {
     { bind: "o", title: "Remove all orphaned", run: removeOrphans },
     { bind: "ctrl+return", title: "Add to prompt", run: submit },
   ] }))
-  return <box paddingX={2} gap={1}>
-    <text fg={theme.text.base}>Review comments ({count()})</text>
+  return <DialogLayout header={<text fg={theme.text.base}>Review comments ({count()})</text>}>
     <box>
       <For each={review.comments().slice(start(), start() + rows())}
         fallback={<text fg={theme.text.muted}>Click or drag line numbers to add a comment.</text>}>
@@ -71,5 +71,5 @@ function CommentList({ ctx, review }: { ctx: Plugin.Context; review: Review }) {
         ctrl+enter Add to prompt ({active()} active)
       </text>
     </box>
-  </box>
+  </DialogLayout>
 }
