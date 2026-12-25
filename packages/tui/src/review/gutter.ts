@@ -1,7 +1,7 @@
 import type { CliRenderer, CodeRenderable, DiffRenderable, LineNumberRenderable, MouseEvent } from "@opentui/core"
 import { onCleanup } from "solid-js"
 import type { Review } from "./controller"
-import { anchor, type Point } from "./model"
+import { anchor, isActive, marker, type Point } from "./model"
 
 function gutters(node: DiffRenderable) {
   return node.getChildren().filter((child): child is LineNumberRenderable => "getLineNumbers" in child)
@@ -37,7 +37,7 @@ export function attach(node: DiffRenderable, review: Review, file: string, rende
     event.stopPropagation()
     const target = anchor(file, node.diff, a, b)
     if (!target) return
-    const existing = review.comments().find(c => c.file === file && c.side === a.side &&
+    const existing = review.comments().find(c => !c.orphaned && c.file === file && c.side === a.side &&
       c.line === target.line && c.end === target.end && c.snippet === target.snippet)
     if (existing) void review.manage(existing)
     else void review.edit(target)
@@ -55,8 +55,8 @@ export function attach(node: DiffRenderable, review: Review, file: string, rende
     previous?.()
     const comments = review.comments()
     if (!comments.length && !version) return
-    const relevant = comments.filter(c => c.file === file)
-    const key = relevant.map(c => c.id).join(",")
+    const relevant = comments.filter(c => !c.orphaned && c.file === file)
+    const key = relevant.map(c => `${c.id}:${c.line}:${marker(c)}`).join(",")
     if (key !== version) {
       restore.forEach(fn => fn())
       restore.clear()
@@ -71,10 +71,11 @@ export function attach(node: DiffRenderable, review: Review, file: string, rende
       const signs = gutter.getLineSigns()
       const marked = new Map(signs)
       for (const [row, line] of numbers) {
-        const c = relevant.find(c => c.line === line && c.side === sideOf(node, gutter, row))
-        if (!c || anchor(file, node.diff, c, { side: c.side, line: c.end })?.snippet !== c.snippet) continue
+        const matches = relevant.filter(c => c.line === line && c.side === sideOf(node, gutter, row))
+        const c = matches.find(isActive) ?? matches[0]
+        if (!c) continue
         const sign = signs.get(row)
-        marked.set(row, { ...sign, after: `●${sign?.after?.trim() || " "}` })
+        marked.set(row, { ...sign, after: `${marker(c)}${sign?.after?.trim() || " "}` })
       }
       gutter.setLineSigns(marked)
       restore.set(gutter, () => {

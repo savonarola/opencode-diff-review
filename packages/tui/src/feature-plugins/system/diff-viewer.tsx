@@ -31,7 +31,8 @@ import { useTheme, useThemes } from "../../context/theme"
 import { PatchDiff, type PatchDiffRef } from "../../component/patch-diff"
 import { createReview, type Review } from "../../review/controller"
 import { trackPrompt } from "../../review/editor"
-import { label } from "../../review/model"
+import { isActive, label, marker } from "../../review/model"
+import { showComments } from "../../review/list"
 import {
   allExpandedFileTreeDirectories,
   buildFileTree,
@@ -105,10 +106,6 @@ function DiffViewer(props: {
     bases: Record<string, string>
   }>("review", { initial: { bases: {} } })
   const sessionID = () => props.sessionID
-  const review = createMemo(() => {
-    const id = sessionID()
-    return id ? createReview(props.context, id, props.onClose) : undefined
-  })
   const sources = (): readonly DiffMode[] => (sessionID() ? [...VCS_SOURCES, "turn"] : VCS_SOURCES)
   const initialMode = props.initialMode ?? memory.source ?? config.data.diffs?.source ?? "branch"
   const [mode, setMode] = createSignal(sources().includes(initialMode) ? initialMode : "branch")
@@ -189,6 +186,12 @@ function DiffViewer(props: {
     return ref ? { name: ref, ref } : reportedBases().get(baseKey())
   }
   const result = () => (diff.error || diff.loading ? undefined : diff())
+  const review = createMemo(() => {
+    const id = sessionID()
+    if (!id) return
+    const controller = createReview(props.context, id, props.onClose, () => result()?.files ?? [])
+    return { ...controller, comments: createMemo(controller.comments) }
+  })
   const sourceDetail = () => {
     if (mode() === "turn") return diff.error ? "Diff unavailable" : undefined
     if (mode() === "working") return "vs HEAD"
@@ -338,6 +341,9 @@ export function DiffViewerContent(props: {
   const theme = useTheme()
   const currentSyntax = useThemes().currentSyntax
   const files = () => props.files
+  const comments = createMemo(() => props.review?.comments() ?? [])
+  const active = createMemo(() => comments().filter(isActive).length)
+  const openComments = () => { if (props.review) showComments(props.context, props.review) }
   const docked = () => props.panel?.presentation === "panel"
   const width = () => props.panel?.width ?? dimensions().width
   // Docked panels and narrow full screens share the compact layout: no file tree, flush cards, and a footer.
@@ -350,7 +356,7 @@ export function DiffViewerContent(props: {
   const inset = () => (compact() ? 0 : FULL_INSET)
   const mode = () => props.mode
   const [fileTreeEnabled, setFileTreeEnabled] = createSignal(props.preferences?.tree ?? true)
-  const showFileTree = createMemo(() => !compact() && showDiffViewerFileTree(fileTreeEnabled(), files().length))
+  const showFileTree = createMemo(() => !compact() && showDiffViewerFileTree(fileTreeEnabled(), files().length || comments().length))
   const [singlePatch, setSinglePatch] = createSignal(props.preferences?.single ?? false)
   const fileTreeWidth = createMemo(() =>
     Math.max(FILE_TREE_MIN_WIDTH, Math.min(FILE_TREE_MAX_WIDTH, Math.floor(width() / 4))),
@@ -596,7 +602,7 @@ export function DiffViewerContent(props: {
   }
 
   const commands: KeymapCommand[] = [
-    { bind: "c", title: "Review comments", enabled: () => !!props.review, run: () => void props.review?.list() },
+    { bind: "c", title: "Review comments", enabled: () => !!props.review, run: openComments },
     { bind: "ctrl+return", title: "Add review to prompt", enabled: () => !!props.review, run: () => void props.review?.submit() },
     {
       id: "diff.close",
@@ -936,7 +942,7 @@ export function DiffViewerContent(props: {
               </text>
             </box>
           </Match>
-          <Match when={!props.loading && files().length === 0}>
+          <Match when={!props.loading && files().length === 0 && !showFileTree()}>
             <box flexGrow={1} padding={2} paddingTop={compact() ? 1 : 2}>
               <text fg={theme.text.muted}>No changes to show</text>
             </box>
@@ -945,6 +951,7 @@ export function DiffViewerContent(props: {
             <box flexDirection="row" flexGrow={1} minHeight={0}>
               <Show when={showFileTree()}>
                 <DiffViewerFileTree
+                  review={props.review}
                   files={files()}
                   loading={props.loading ?? false}
                   error={props.error}
@@ -1130,9 +1137,9 @@ export function DiffViewerContent(props: {
                                   )}
                                 </Match>
                               </Switch>
-                              <For each={props.review?.comments().filter(c => c.file === entry.file.file)}>
-                                {(c) => <text fg={theme.text.action.secondary.base} paddingLeft={2}
-                                  onMouseUp={() => void props.review?.manage(c)}>● {label(c)}  {c.body}</text>}
+                              <For each={comments().filter(c => !c.orphaned && c.file === entry.file.file)}>
+                                {(c) => <text fg={isActive(c) ? theme.text.action.secondary.base : theme.text.muted} paddingLeft={2}
+                                  onMouseUp={() => void props.review?.manage(c)}>{marker(c)} {label(c)}  {c.body}</text>}
                               </For>
                             </Show>
                           </box>
@@ -1148,10 +1155,10 @@ export function DiffViewerContent(props: {
       </box>
       <Show when={props.review}>
         {(review) => <box height={1} flexShrink={0} flexDirection="row" paddingLeft={2} gap={2}>
-          <text fg={theme.text.action.secondary.base} onMouseUp={() => void review().list()}>
-            c comments ({review().comments().length})
+          <text fg={theme.text.action.secondary.base} onMouseUp={openComments}>
+            c comments ({active()} active, {comments().length - active()} inactive)
           </text>
-          <Show when={review().comments().length} fallback={<text fg={theme.text.muted}>Click or drag line numbers</text>}>
+          <Show when={active() > 0} fallback={<text fg={theme.text.muted}>Click or drag line numbers</text>}>
             <text fg={theme.text.action.secondary.base} onMouseUp={() => void review().submit()}>ctrl+enter add to prompt</text>
           </Show>
         </box>}

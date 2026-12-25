@@ -4,6 +4,8 @@ import { useRenderer } from "../../context/renderer"
 import { truncateFilePath } from "../../ui/file-path"
 import { stringWidth } from "../../util/string-width"
 import { useTheme } from "../../context/theme"
+import type { Review } from "../../review/controller"
+import { fileMarkers, isActive, marker as commentMarker } from "../../review/model"
 import { tint } from "../../theme/color"
 import { createEffect, createMemo, createSignal, For, Match, Show, Switch, type JSX } from "solid-js"
 import { buildFileTree, flattenFileTree, type FileTreeItem, type FileTreeRow } from "./diff-viewer-file-tree-utils"
@@ -11,6 +13,7 @@ import { buildFileTree, flattenFileTree, type FileTreeItem, type FileTreeRow } f
 const FILE_TREE_STATUS_WIDTH = 1
 
 export type DiffViewerFileTreeProps = {
+  readonly review?: Review
   readonly width: number
   readonly files: readonly FileTreeItem[]
   readonly loading: boolean
@@ -30,6 +33,8 @@ export type DiffViewerFileTreeProps = {
 export function DiffViewerFileTree(props: DiffViewerFileTreeProps) {
   const renderer = useRenderer()
   const theme = useTheme()
+  const markers = createMemo(() => fileMarkers(props.review?.comments() ?? []))
+  const orphans = createMemo(() => props.review?.comments().filter(c => c.orphaned) ?? [])
   const [sourceHovered, setSourceHovered] = createSignal(false)
   const list = () => props.layout === "list"
   const tree = createMemo(() => buildFileTree(props.files))
@@ -143,7 +148,9 @@ export function DiffViewerFileTree(props: DiffViewerFileTreeProps) {
                       if (hovered()) return theme.background.raised.high
                       return theme.background.raised.base
                     }
+                    const comment = () => row.fileIndex === undefined ? undefined : markers().get(props.files[row.fileIndex]?.file)
                     const marker = () => {
+                      if (comment()) return `${comment()} `
                       if (row.kind !== "directory") return "≡ "
                       return props.expandedNodes && !props.expandedNodes.has(row.id) ? "▸ " : "▾ "
                     }
@@ -194,7 +201,7 @@ export function DiffViewerFileTree(props: DiffViewerFileTreeProps) {
                         <box flexDirection="row" height={1}>
                           <text wrapMode="none" flexShrink={0}>
                             <span style={{ fg: rail() }}>{indent()}</span>
-                            <span style={{ fg: faint() }}>{marker()}</span>
+                            <span style={{ fg: comment() === "●" ? theme.text.action.secondary.base : comment() ? theme.text.muted : faint() }}>{marker()}</span>
                           </text>
                           <box flexGrow={1} minWidth={0} marginRight={1}>
                             <text
@@ -228,6 +235,21 @@ export function DiffViewerFileTree(props: DiffViewerFileTreeProps) {
               </box>
             </Match>
           </Switch>
+          <Show when={orphans().length > 0 && !props.loading && !props.error}>
+            <box marginTop={1} flexShrink={0}>
+              <text fg={theme.text.base} attributes={TextAttributes.BOLD}>Orphaned comments ({orphans().length})</text>
+              <For each={orphans()}>
+                {(c) => <box height={2} onMouseUp={event => {
+                  if (event.button === MouseButton.LEFT) void props.review?.manage(c)
+                }}>
+                  <text truncate fg={isActive(c) ? theme.text.action.secondary.base : theme.text.muted}>
+                    {commentMarker(c)} {truncateFilePath(c.file, Math.max(1, contentWidth() - String(c.line).length - 1))}:{c.line}
+                  </text>
+                  <text truncate fg={theme.text.muted}>  {c.body}</text>
+                </box>}
+              </For>
+            </box>
+          </Show>
         </scrollbox>
         <Show when={props.footer}>
           <box flexShrink={0} paddingTop={1} paddingBottom={1}>

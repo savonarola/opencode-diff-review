@@ -29,14 +29,20 @@ Remove both entries to restore the built-in viewer. The plugin stores its own vi
 
 1. Open `/diff` inside a session. The home screen supports browsing only.
 2. Click a line number or drag along the gutter within one side of a hunk. Enter a comment.
-3. Repeat across files. The dot marks the first line. Click a single-line marker or the comment below the file to edit or delete it.
-4. Press `c` to manage all comments. Select **Add review to prompt** or press `Ctrl+Enter` in the viewer.
-5. Edit the review in the session prompt. Press Enter when you want to send it.
+3. Repeat across files. New comments are active. Click a single-line marker or the comment below the file to edit, toggle or delete it.
+4. Press `c` to manage comments. Use the arrow keys to select a comment, `Space` to toggle it, `Enter` to edit it and `Delete` to remove it. Editing preserves its status.
+5. Press `Ctrl+Enter` or click **Add to prompt** to append active comments and their excerpts to the current draft.
+6. Edit the review in the session prompt. Press Enter when you want to send it.
 
-Pending comments and source excerpts persist on disk in plugin storage. Each session has a separate review.
-Switching diff sources keeps all pending comments. A changed excerpt can lose its marker.
-The plugin appends the comments and captured excerpts after any existing draft. It clears the review list after insertion.
-It never sends or queues a message.
+Comments, status and source excerpts persist on disk for each session.
+The plugin turns off the inserted comments when it adds them to the draft. It never sends or queues a message.
+Reopen `/diff` and turn a comment on again to reuse it.
+
+The file tree shows `●` for files with active comments and `○` for files with only inactive comments.
+The gutter uses the same markers at the start of each commented range.
+If a snippet moves, the viewer follows a unique match on the same side of the file in the current diff.
+Missing or ambiguous matches appear under **Orphaned comments** below the files.
+Active orphaned comments enter the draft with their original locations. Use `c` to manage them when the tree is hidden.
 Ranges cannot span separate hunks or virtual chunks in large added files.
 
 ## Development

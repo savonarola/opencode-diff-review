@@ -4,7 +4,7 @@ import { DiffRenderable, TextareaRenderable } from "@opentui/core"
 import { trackPrompt } from "./packages/tui/src/review/editor"
 import { createTestRenderer } from "@opentui/core/testing"
 import { createRoot } from "solid-js"
-import { anchor, type Comment } from "./packages/tui/src/review/model"
+import { anchor, fileMarkers, isActive, locate, type Comment } from "./packages/tui/src/review/model"
 import { attach, hit } from "./packages/tui/src/review/gutter"
 import { createReview, type Review } from "./packages/tui/src/review/controller"
 
@@ -26,7 +26,7 @@ for (const view of ["split", "unified"] as const) {
     const node = new DiffRenderable(ui.renderer, { diff: patch, view, width: 100, showLineNumbers: true })
     ui.renderer.root.add(node)
     const selected: unknown[] = []
-    const comment = { ...anchor("a", patch, removed, removed)!, id: "1", body: "test" }
+    const comment: Comment = { ...anchor("a", patch, removed, removed)!, id: "1", body: "test" }
     const pending = [comment]
     const review = {
       comments: () => pending,
@@ -47,9 +47,12 @@ for (const view of ["split", "unified"] as const) {
       await ui.mockMouse.drag(x, 0, x, view === "split" ? 2 : 3)
       expect(selected[1]).toEqual(anchor("a", patch, start, end))
       expect(ui.captureCharFrame()).toContain("●")
+      comment.active = false
+      await ui.renderOnce()
+      expect(ui.captureCharFrame()).toContain("○")
       pending.pop()
       await ui.renderOnce()
-      expect(ui.captureCharFrame()).not.toContain("●")
+      expect(ui.captureCharFrame()).not.toContain("○")
     } finally {
       dispose()
       await ui.dispose()
@@ -91,7 +94,7 @@ function fixture(editor?: TextareaRenderable) {
   const context = ctx as unknown as Plugin.Context
   createRoot(() => trackPrompt(context, { sessionID: "original", mode: "normal", showDetails: true }))
   const review = createReview(context, "original", () => {})
-  return { review, ctx, calls }
+  return { review, ctx, calls, state, context }
 }
 
 test("append both files once after the selected draft without sending", async () => {
@@ -110,7 +113,10 @@ test("append both files once after the selected draft without sending", async ()
   expect(editor.plainText.split("a:12-14 (new)")).toHaveLength(2)
   expect(editor.plainText).toContain("b:8 (old)")
   expect(editor.plainText).toContain("before")
-  expect(review.comments()).toHaveLength(0)
+  expect(review.comments().map(c => c.active)).toEqual([false, false])
+  const draft = editor.plainText
+  await review.submit()
+  expect(editor.plainText).toBe(draft)
 })
 
 test("missing editor retains comments for editing and deletion", async () => {
@@ -119,9 +125,61 @@ test("missing editor retains comments for editing and deletion", async () => {
   await review.submit()
   expect(calls).toHaveLength(0)
   expect(review.comments()).toHaveLength(1)
+  expect(review.comments()[0].active).toBe(true)
   ctx.ui.dialog.prompt = async () => "Updated"
   await review.edit(review.comments()[0], review.comments()[0])
   expect(review.comments()[0].body).toBe("Updated")
   await review.manage(review.comments()[0])
   expect(review.comments()).toHaveLength(0)
+})
+
+test("unique snippets relocate within one side and one hunk; ambiguous and missing ranges stay orphaned", () => {
+  const c = { ...anchor("a", patch, start, end)!, id: "a", body: "review" }
+  const moved = patch.replace("+12", "+30")
+  expect(locate(c, moved)).toMatchObject({ line: 30, end: 32 })
+  expect(locate(c, moved + moved.replace("+30", "+45")).orphaned).toBe(true)
+  expect(locate(c, moved.replace(" last", "@@ -20 +32 @@\n last")).orphaned).toBe(true)
+  expect(locate(c, moved.replace("+after", "+changed")).orphaned).toBe(true)
+  expect(locate(c).orphaned).toBe(true)
+  expect(locate(c, patch)).toEqual(c)
+  const old = { ...c, ...anchor("a", patch, removed, removed)! }
+  expect(locate(old, patch.replace("-7", "-50")).line).toBe(51)
+  expect(locate(old, patch.replace("-before", "+before")).orphaned).toBe(true)
+})
+
+test("legacy comments start active and file markers prefer active comments", () => {
+  const legacy = { ...anchor("a", patch, start, end)!, id: "1", body: "review" }
+  const off = { ...legacy, id: "2", active: false }
+  expect(isActive(legacy)).toBe(true)
+  expect(fileMarkers([legacy, off]).get("a")).toBe("●")
+  expect(fileMarkers([off, legacy]).get("a")).toBe("●")
+  expect(fileMarkers([off]).get("a")).toBe("○")
+  expect(fileMarkers([]).has("a")).toBe(false)
+})
+
+test("reopening preserves toggles and edits; only active comments including orphans enter the draft", async () => {
+  await using ui = await createTestRenderer({ width: 100, height: 12 })
+  const editor = new TextareaRenderable(ui.renderer, { onSubmit: () => { throw Error("unexpected send") } })
+  ui.renderer.root.add(editor)
+  const { review, ctx, calls, context } = fixture(editor)
+  await review.edit(anchor("a", patch, start, end)!)
+  await review.edit(anchor("missing", patch, removed, removed)!)
+  await review.toggle(review.comments()[0])
+  ctx.ui.dialog.prompt = async () => "Edited while inactive"
+  await review.edit(review.comments()[0], review.comments()[0])
+  const reopen = () => createReview(context, "original", () => {}, () => [{ file: "a", patch: patch.replace("+12", "+22") }])
+  const next = reopen()
+  expect(next.comments()[0]).toMatchObject({ line: 22, active: false, body: "Edited while inactive" })
+  expect(next.comments()[1].orphaned).toBe(true)
+  await next.submit()
+  expect(editor.plainText).toContain("missing:8 (old) (orphaned, original location)")
+  expect(editor.plainText).not.toContain("Edited while inactive")
+  const last = reopen()
+  expect(last.comments().map(isActive)).toEqual([false, false])
+  await last.toggle(last.comments()[0])
+  await last.submit()
+  expect(editor.plainText).toContain("a:22-24 (new)")
+  expect(editor.plainText).toContain("Edited while inactive")
+  expect(editor.plainText.split("missing:8")).toHaveLength(2)
+  expect(calls).toHaveLength(0)
 })
