@@ -3,26 +3,38 @@
 Review changes in the terminal and add comments to the current session's prompt.
 This plugin replaces the built-in diff viewer in OpenCode v2.6.7.
 
-## Try it
+## Install from GitHub (recommended)
 
-Run `bun install --frozen-lockfile` in the checkout. To try the plugin for one launch, run:
+OpenCode installs the plugin directly from `main`. You don't need a local checkout or a build step.
+This repository is private. If Git needs credentials, sign in with a GitHub account that has access:
 
 ```sh
-OPENCODE_CLI_CONFIG_CONTENT="{\"plugins\":[\"-opencode.diffs\",\"$PWD\"]}" opencode
+gh auth login
+gh auth setup-git
 ```
 
-For regular use, append these entries to `plugins` in `~/.config/opencode/cli.json`.
-Replace the example path with the absolute path to this checkout.
+Add these two entries to the `plugins` array in `~/.config/opencode/cli.json`.
+Keep any other plugins. If you already use a local checkout, replace its path with the GitHub entry.
 
 ```json
 {
   "plugins": [
     "-opencode.diffs",
-    "/absolute/path/to/opencode-diff-review"
+    "github:savonarola/opencode-diff-review#main"
   ]
 }
 ```
 
+The first entry disables the built-in viewer. The second loads the review plugin.
+Open `/diff` inside a session and look for the active and inactive comment counts in the footer.
+
+To update to the latest commit on `main`, run:
+
+```sh
+opencode plugin update 'github:savonarola/opencode-diff-review#main'
+```
+
+If a running terminal still shows the previous version, reopen the terminal client and resume your session.
 Remove both entries to restore the built-in viewer. The plugin stores its own view preferences.
 
 ## Review a diff
@@ -47,7 +59,21 @@ Ranges cannot span separate hunks or virtual chunks in large added files.
 
 ## Development
 
+### Run a local checkout
+
+From the repository root, run `bun install --frozen-lockfile`.
+If you installed from GitHub, replace the GitHub entry in `cli.json` with the absolute path to the checkout.
+Keep `-opencode.diffs` in the array.
+
+If neither version is configured, try the checkout for one launch:
+
+```sh
+OPENCODE_CLI_CONFIG_CONTENT="{\"plugins\":[\"-opencode.diffs\",\"$PWD\"]}" opencode
+```
+
 Run `bun run check` and `bun run test`. The tests use a terminal renderer and a mock session client.
+
+### Update the upstream viewer
 
 The `upstream` branch contains unmodified files from
 [v2.6.7](https://github.com/anomalyco/opencode/tree/e78283a2217c8c7501c5b45a4687ab1781f8e8c2).
