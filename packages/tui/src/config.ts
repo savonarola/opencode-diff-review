@@ -2,8 +2,15 @@ import { usePlugin } from "@opencode/plugin/tui"
 import type { ScrollConfig } from "./util/scroll"
 
 export type DiffSource = "branch" | "committed" | "working" | "turn"
+export type DiffPreferences = {
+  tree?: boolean
+  treeWidth?: number | null
+  single?: boolean
+  view?: "split" | "unified" | "auto"
+  fullscreen?: boolean
+}
 type Preferences = ScrollConfig & {
-  diffs?: { source?: DiffSource; tree?: boolean; single?: boolean; view?: "split" | "unified" | "auto"; fullscreen?: boolean }
+  diffs?: DiffPreferences & { source?: DiffSource }
 }
 
 export function useConfig() {

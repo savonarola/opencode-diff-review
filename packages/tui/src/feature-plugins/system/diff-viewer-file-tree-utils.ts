@@ -172,3 +172,10 @@ function fileTreeParentDirectories(tree: FileTree, id: number) {
   }
   return result
 }
+
+export const AUTO_TREE_MIN_WIDTH = 30
+
+export function fileTreeColumns(width: number, preferred?: number | null) {
+  if (preferred == null) return Math.max(AUTO_TREE_MIN_WIDTH, Math.min(40, Math.floor(width / 4)))
+  return Math.max(20, Math.min(Math.floor(width / 2), preferred))
+}

@@ -1,6 +1,7 @@
 /** @jsxImportSource @opentui/solid */
 import { MouseButton, TextAttributes, type MouseEvent, type ScrollBoxRenderable } from "@opentui/core"
 import { useRenderer } from "../../context/renderer"
+import { EmptyBorder } from "../../ui/border"
 import { truncateFilePath } from "../../ui/file-path"
 import { stringWidth } from "../../util/string-width"
 import { useTheme } from "../../context/theme"
@@ -15,6 +16,8 @@ const FILE_TREE_STATUS_WIDTH = 1
 export type DiffViewerFileTreeProps = {
   readonly review?: Review
   readonly width: number
+  readonly onResize: (width: number) => void
+  readonly onResizeEnd: (width: number | null) => void
   readonly files: readonly FileTreeItem[]
   readonly loading: boolean
   readonly error: unknown
@@ -257,7 +260,66 @@ export function DiffViewerFileTree(props: DiffViewerFileTreeProps) {
           </box>
         </Show>
       </box>
+      <TreeDivider width={props.width} onResize={props.onResize} onResizeEnd={props.onResizeEnd} />
     </box>
+  )
+}
+
+function TreeDivider(props: Pick<DiffViewerFileTreeProps, "width" | "onResize" | "onResizeEnd">) {
+  const theme = useTheme()
+  const [hovered, setHovered] = createSignal(false)
+  const [dragging, setDragging] = createSignal(false)
+  let start: { x: number; width: number } | undefined
+  let lastClick: { time: number; y: number } | undefined
+
+  function finish(event: MouseEvent) {
+    if (!start) return
+    event.stopPropagation()
+    const width = start.width + event.x - start.x
+    start = undefined
+    if (dragging()) {
+      setDragging(false)
+      lastClick = undefined
+      props.onResizeEnd(width)
+      return
+    }
+    const time = performance.now()
+    if (lastClick && time - lastClick.time < 400 && event.y === lastClick.y) {
+      lastClick = undefined
+      props.onResizeEnd(null)
+    } else {
+      lastClick = { time, y: event.y }
+    }
+  }
+
+  return (
+    <box
+      id="diff-tree-divider"
+      position="absolute"
+      right={0}
+      top={0}
+      width={2}
+      height="100%"
+      border={["right"]}
+      customBorderChars={{ ...EmptyBorder, vertical: "┃" }}
+      backgroundColor={hovered() || dragging() ? theme.background.raised.high : undefined}
+      borderColor={hovered() || dragging() ? theme.text.action.secondary.hovered : theme.text.muted}
+      onMouseOver={() => setHovered(true)}
+      onMouseOut={() => setHovered(false)}
+      onMouseDown={event => {
+        if (event.button !== MouseButton.LEFT) return
+        event.stopPropagation()
+        start = { x: event.x, width: props.width }
+      }}
+      onMouseDrag={event => {
+        if (!start) return
+        event.stopPropagation()
+        setDragging(true)
+        props.onResize(start.width + event.x - start.x)
+      }}
+      onMouseDragEnd={finish}
+      onMouseUp={finish}
+    />
   )
 }
 
