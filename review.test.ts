@@ -8,6 +8,15 @@ import { anchor, fileMarkers, isActive, locate, type Comment } from "./packages/
 import { attach, hit } from "./packages/tui/src/review/gutter"
 import { createReview, type Review } from "./packages/tui/src/review/controller"
 import { parseComparison } from "./packages/tui/src/review/git"
+import { fileTreeColumns } from "./packages/tui/src/feature-plugins/system/diff-viewer-file-tree-utils"
+
+test("the tree keeps its preferred width when space permits and resets to automatic sizing", () => {
+  expect(fileTreeColumns(160, 55)).toBe(55)
+  expect(fileTreeColumns(101, 55)).toBe(50)
+  expect(fileTreeColumns(160, 5)).toBe(20)
+  expect(fileTreeColumns(160, null)).toBe(40)
+  expect(fileTreeColumns(100, null)).toBe(30)
+})
 
 const patch = "@@ -7,3 +12,3 @@\n first\n-before\n+after\n last\n"
 const start = { side: "new", line: 12 } as const

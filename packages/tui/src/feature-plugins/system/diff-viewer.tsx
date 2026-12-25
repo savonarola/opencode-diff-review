@@ -25,7 +25,7 @@ import { SESSION_PANEL_SPLIT_MIN_WIDTH } from "../../ui/layout"
 import { FilePath } from "../../ui/file-path"
 import { getScrollAcceleration } from "../../util/scroll"
 import { createDebouncedSignal } from "../../util/signal"
-import { type DiffSource, useConfig } from "../../config"
+import { type DiffPreferences, type DiffSource, useConfig } from "../../config"
 import { locationKey } from "../../context/data"
 import { useTheme, useThemes } from "../../context/theme"
 import { PatchDiff, type PatchDiffRef } from "../../component/patch-diff"
@@ -36,6 +36,8 @@ import { showComments } from "../../review/list"
 import { compare, describe, parseComparison, revisionOptions, type Comparison } from "../../review/git"
 import {
   allExpandedFileTreeDirectories,
+  fileTreeColumns,
+  AUTO_TREE_MIN_WIDTH,
   buildFileTree,
   fileTreeFileSelection,
   type FileTreeRow,
@@ -49,12 +51,10 @@ import {
 
 const ROUTE = "diff"
 const MIN_SPLIT_WIDTH = 100
-const FILE_TREE_MIN_WIDTH = 30
-const FILE_TREE_MAX_WIDTH = 40
 const FULL_INSET = 2
 // The full layout keeps its file tree and inset cards only while its patches stay as wide as the narrowest docked
 // panel, an equal split at the host's split threshold. Narrower full screens use the compact panel layout.
-const FULL_LAYOUT_MIN_WIDTH = FILE_TREE_MIN_WIDTH + FULL_INSET * 2 + Math.floor(SESSION_PANEL_SPLIT_MIN_WIDTH / 2)
+const FULL_LAYOUT_MIN_WIDTH = AUTO_TREE_MIN_WIDTH + FULL_INSET * 2 + Math.floor(SESSION_PANEL_SPLIT_MIN_WIDTH / 2)
 const FILE_HEADER_HEIGHT = 2
 const VCS_DIFF_CONTEXT_LINES = 12
 type DiffMode = DiffSource
@@ -379,7 +379,6 @@ function DiffBaseDialog(props: {
   )
 }
 
-type DiffPreferences = { tree?: boolean; single?: boolean; view?: "auto" | DiffView; fullscreen?: boolean }
 
 export function DiffViewerContent(props: {
   review?: Review
@@ -420,8 +419,6 @@ export function DiffViewerContent(props: {
   const focused = () => !docked() || props.panel?.focused === true
   // The side panel sits on the slot's raised surface; full screen keeps the base background.
   const surface = () => (docked() ? theme.background.raised.base : theme.background.base)
-  // Cards are inset from the pane edges; the gaps between them run edge to edge.
-  const inset = () => (compact() ? 0 : FULL_INSET)
   const mode = () => props.mode
   const sourceLabel = () => props.comparison ? (props.comparison.kind === "show" ? "Commit" : "Compare") : DIFF_SOURCES[mode()].label
   const historical = () => props.comparison
@@ -430,10 +427,11 @@ export function DiffViewerContent(props: {
   const [fileTreeEnabled, setFileTreeEnabled] = createSignal(props.preferences?.tree ?? true)
   const showFileTree = createMemo(() => !compact() && showDiffViewerFileTree(fileTreeEnabled(), files().length || comments().length))
   const [singlePatch, setSinglePatch] = createSignal(props.preferences?.single ?? false)
-  const fileTreeWidth = createMemo(() =>
-    Math.max(FILE_TREE_MIN_WIDTH, Math.min(FILE_TREE_MAX_WIDTH, Math.floor(width() / 4))),
-  )
-  const patchPaneWidth = createMemo(() => width() - (showFileTree() ? fileTreeWidth() : 0) - inset() * 2)
+  const [treeWidth, setTreeWidth] = createSignal(props.preferences?.treeWidth)
+  const fileTreeWidth = createMemo(() => fileTreeColumns(width(), treeWidth()))
+  const rightInset = () => (compact() ? 0 : FULL_INSET)
+  const leftInset = () => (showFileTree() ? 0 : rightInset())
+  const patchPaneWidth = createMemo(() => width() - (showFileTree() ? fileTreeWidth() : 0) - leftInset() - rightInset())
   const splitAvailable = createMemo(() => patchPaneWidth() >= MIN_SPLIT_WIDTH)
   const [viewOverride, setViewOverride] = createSignal<DiffView | undefined>(storedView(props.preferences?.view))
   const view = createMemo(() =>
@@ -1039,6 +1037,12 @@ export function DiffViewerContent(props: {
                   loading={props.loading ?? false}
                   error={props.error}
                   width={fileTreeWidth()}
+                  onResize={setTreeWidth}
+                  onResizeEnd={(value) => {
+                    const saved = value === null ? null : fileTreeColumns(width(), value)
+                    setTreeWidth(saved)
+                    props.onPreferencesChange?.({ treeWidth: saved })
+                  }}
                   selectedFileIndex={
                     selectedFileIndex() ?? (singlePatch() ? visiblePatchFiles()[0]?.fileIndex : undefined)
                   }
@@ -1056,8 +1060,8 @@ export function DiffViewerContent(props: {
               <box flexGrow={1} minWidth={0} minHeight={0}>
                 <box
                   id="diff-patch-top-edge"
-                  marginLeft={inset()}
-                  marginRight={inset()}
+                  marginLeft={leftInset()}
+                  marginRight={rightInset()}
                   ref={(edge: BoxRenderable) => {
                     // The fixed edge belongs to the visible card, not the tree selection.
                     edge.onLifecyclePass = () => {
@@ -1099,9 +1103,9 @@ export function DiffViewerContent(props: {
                       return (
                         <box ref={(element: BoxRenderable) => registerPatchNode(entry.fileIndex, element)}>
                           <Show when={index() > 0}>
-                            <CardGap glyph="▄" card={background()} surface={surface()} inset={inset()} />
+                            <CardGap glyph="▄" card={background()} surface={surface()} left={leftInset()} right={rightInset()} />
                           </Show>
-                          <box backgroundColor={background()} marginLeft={inset()} marginRight={inset()}>
+                          <box backgroundColor={background()} marginLeft={leftInset()} marginRight={rightInset()}>
                             <box
                               id={`diff-file-header-${entry.fileIndex}`}
                               onMouseDown={(event) => openFileMenu(entry.fileIndex, event)}
@@ -1152,8 +1156,8 @@ export function DiffViewerContent(props: {
                                 </text>
                               </Show>
                               <Show when={reviewed()}>
-                                <box position="absolute" left={-inset()} right={-inset()} bottom={0} height={1}>
-                                  <CardGap glyph="▀" card={background()} surface={surface()} inset={inset()} />
+                                <box position="absolute" left={-leftInset()} right={-rightInset()} bottom={0} height={1}>
+                                  <CardGap glyph="▀" card={background()} surface={surface()} left={leftInset()} right={rightInset()} />
                                 </box>
                               </Show>
                             </box>
@@ -1308,7 +1312,7 @@ export function DiffViewerContent(props: {
 }
 
 /** A half-row of base background between cards: the card's color over its width, the pane surface in the insets. */
-function CardGap(props: { glyph: "▄" | "▀"; card: RGBA; surface: RGBA; inset: number }) {
+function CardGap(props: { glyph: "▄" | "▀"; card: RGBA; surface: RGBA; left: number; right: number }) {
   const theme = useTheme()
   const half = (color: RGBA, width?: number) => (
     <box
@@ -1324,9 +1328,9 @@ function CardGap(props: { glyph: "▄" | "▀"; card: RGBA; surface: RGBA; inset
   return (
     <box height={1} flexShrink={0} flexDirection="row">
       {/* A zero-width inset still claims a cell, which would notch flush cards. */}
-      <Show when={props.inset > 0}>{half(props.surface, props.inset)}</Show>
+      <Show when={props.left > 0}>{half(props.surface, props.left)}</Show>
       {half(props.card)}
-      <Show when={props.inset > 0}>{half(props.surface, props.inset)}</Show>
+      <Show when={props.right > 0}>{half(props.surface, props.right)}</Show>
     </box>
   )
 }
@@ -1370,6 +1374,7 @@ function DiffViewerHelpDialog(props: { context: Plugin.Context; single: boolean;
         { shortcut: shortcut("diff.toggle_view"), label: "Split / unified" },
         { shortcut: shortcut("diff.single_patch"), label: "All files / single file" },
         ...(props.tree ? [{ shortcut: shortcut("diff.toggle_file_tree"), label: "Show / hide file tree" }] : []),
+        ...(props.tree ? [{ shortcut: () => "drag divider", label: "Resize tree; double-click to reset" }] : []),
         { shortcut: shortcut("diff.switch_source"), label: "Switch diff source" },
         ...(props.fullscreen
           ? [{ shortcut: shortcut("diff.toggle_fullscreen"), label: "Full screen / split view" }]
